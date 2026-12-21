@@ -193,25 +193,81 @@
     }
   }
 
-  // Unicode emoji carry the character in alt; channel emoji carry a bare name and a data-emoji-id.
-  function readEmojiText(img) {
-    const alt = img.getAttribute('alt') || '';
-    return alt && img.getAttribute('data-emoji-id') ? `:${alt}:` : alt;
+  function resolveEmojiSrc(img) {
+    const raw = String(img.currentSrc || img.getAttribute('src') || img.src || '').trim();
+    if (!raw || raw.startsWith('data:')) return '';
+    if (/^https:\/\//i.test(raw)) return raw;
+    if (raw.startsWith('//')) return `https:${raw}`;
+    if (raw.startsWith('/')) return `https://www.youtube.com${raw}`;
+    return '';
   }
 
-  // textContent skips emoji, which YouTube renders as <img alt="...">.
-  function readMessageText(node) {
-    let text = '';
+  // Unicode emoji carry the character in alt; channel/YouTube emotes carry a name and a data-emoji-id.
+  function readEmojiText(img) {
+    const alt = img.getAttribute('alt') || '';
+    if (alt) {
+      return img.getAttribute('data-emoji-id') && !(alt.startsWith(':') && alt.endsWith(':'))
+        ? `:${alt}:`
+        : alt;
+    }
+    return img.getAttribute('shared-tooltip-text') || img.getAttribute('aria-label') || '';
+  }
+
+  function pushTextPart(parts, value) {
+    if (!value) return;
+    const last = parts[parts.length - 1];
+    if (last && last.type === 'text') {
+      last.value += value;
+    } else {
+      parts.push({ type: 'text', value });
+    }
+  }
+
+  // textContent skips emoji, which YouTube renders as <img src="..." alt="...">.
+  function collectMessageParts(node, parts) {
     const children = node.childNodes;
+    if (!children) return;
     for (let i = 0; i < children.length; i++) {
       const child = children[i];
       if (child.nodeType === 3) {
-        text += child.textContent;
+        pushTextPart(parts, child.textContent);
       } else if (child.nodeType === 1) {
-        text += child.tagName.toLowerCase() === 'img' ? readEmojiText(child) : readMessageText(child);
+        if (child.tagName.toLowerCase() === 'img') {
+          const alt = readEmojiText(child);
+          const src = resolveEmojiSrc(child);
+          if (src) {
+            parts.push({ type: 'emoji', src, alt });
+          } else if (alt) {
+            pushTextPart(parts, alt);
+          }
+        } else {
+          collectMessageParts(child, parts);
+        }
       }
     }
-    return text;
+  }
+
+  function trimMessageParts(parts) {
+    while (parts.length > 0 && parts[0].type === 'text') {
+      parts[0].value = parts[0].value.trimStart();
+      if (!parts[0].value) parts.shift();
+      else break;
+    }
+    while (parts.length > 0 && parts[parts.length - 1].type === 'text') {
+      const last = parts[parts.length - 1];
+      last.value = last.value.trimEnd();
+      if (!last.value) parts.pop();
+      else break;
+    }
+    return parts;
+  }
+
+  function readMessageContent(node) {
+    const parts = [];
+    collectMessageParts(node, parts);
+    trimMessageParts(parts);
+    const text = parts.map(part => (part.type === 'emoji' ? part.alt : part.value)).join('').trim();
+    return { text, parts };
   }
 
   function parseAndSendChatMessage(element) {
@@ -224,6 +280,7 @@
       let author = '';
       let avatar = '';
       let text = '';
+      let parts = [];
       let isSuperChat = false;
       let amount = '';
 
@@ -235,7 +292,9 @@
 
       const messageEl = element.querySelector(selectors.messageText);
       if (messageEl) {
-        text = readMessageText(messageEl).trim();
+        const parsed = readMessageContent(messageEl);
+        text = parsed.text;
+        parts = parsed.parts;
       }
 
       if (tagName === messageTags.paid) {
@@ -244,11 +303,20 @@
         if (amountEl) amount = amountEl.textContent.trim();
       } else if (tagName === messageTags.membership) {
         const headerEl = element.querySelector(selectors.membershipText);
-        if (headerEl) text = headerEl.textContent.trim() || 'New Member!';
+        if (headerEl) {
+          const parsedHeader = readMessageContent(headerEl);
+          if (parsedHeader.text || parsedHeader.parts.length > 0) {
+            text = parsedHeader.text;
+            parts = parsedHeader.parts;
+          } else {
+            text = (headerEl.textContent || '').trim() || 'New Member!';
+            parts = [{ type: 'text', value: text }];
+          }
+        }
       }
 
-      // If Polymer hasn't rendered the text yet, retry shortly and do NOT mark processed
-      if (!text && !isSuperChat) {
+      // If Polymer hasn't rendered the content yet, retry shortly and do NOT mark processed
+      if (!text && parts.length === 0 && !isSuperChat) {
         const retries = element.__ytRetries || 0;
         if (element.__ytPending || !element.isConnected || retries >= MAX_RENDER_RETRIES) return;
         element.__ytPending = true;
@@ -268,6 +336,7 @@
         author,
         avatar,
         text,
+        parts,
         isSuperChat,
         amount,
         timestamp: Date.now()

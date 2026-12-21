@@ -199,9 +199,11 @@ class DanmakuEngine {
     const rgb = this.parseHexColor(color);
     if (rgb) {
       this.layer.style.setProperty('--dm-color', `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${this.opacity})`);
+      this.layer.style.setProperty('--dm-opacity', String(this.opacity));
       this.layer.style.removeProperty('opacity');
     } else {
       this.layer.style.setProperty('--dm-color', color);
+      this.layer.style.setProperty('--dm-opacity', '1');
       this.layer.style.opacity = this.opacity;
     }
     this.layer.style.setProperty('--dm-shadow-color', `rgba(0, 0, 0, ${0.85 * this.opacity})`);
@@ -282,21 +284,53 @@ class DanmakuEngine {
     this.removeActiveItem(item);
   }
 
+  isSafeEmojiUrl(url) {
+    return typeof url === 'string' && /^https:\/\/\S+$/i.test(url);
+  }
+
+  normalizeParts(msgData) {
+    if (Array.isArray(msgData.parts) && msgData.parts.length > 0) {
+      const normalized = [];
+      for (const part of msgData.parts) {
+        if (!part) continue;
+        if (part.type === 'emoji') {
+          if (this.isSafeEmojiUrl(part.src)) {
+            normalized.push({ type: 'emoji', src: part.src, alt: part.alt ? String(part.alt) : '' });
+          } else if (part.alt) {
+            normalized.push({ type: 'text', value: String(part.alt) });
+          }
+        } else if (part.type === 'text' && part.value) {
+          normalized.push({ type: 'text', value: String(part.value) });
+        }
+      }
+      if (normalized.length > 0) return normalized;
+    }
+    return msgData.text ? [{ type: 'text', value: String(msgData.text) }] : [];
+  }
+
   // Returns false when every track is busy, so the caller keeps the comment queued.
   placeComment(msgData) {
     if (!this.tracks || this.tracks.length === 0) this.recalculateTracks();
 
+    const parts = this.normalizeParts(msgData);
+    if (parts.length === 0) return true;
+
     const now = this.clock();
-    const text = String(msgData.text);
     this.measureContext.font = `bold ${this.fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
-    const textWidth = this.measureContext.measureText(text).width;
+    const emojiWidth = this.fontSize * 1.2 + 4;
+    let contentWidth = 0;
+    for (const part of parts) {
+      contentWidth += part.type === 'emoji'
+        ? emojiWidth
+        : this.measureContext.measureText(part.value).width;
+    }
     const hasAvatar = !!msgData.avatar;
     const isSuperChat = !!msgData.isSuperChat;
     const badgeText = isSuperChat ? (msgData.amount || 'SuperChat') : '';
     const badgeTextWidth = isSuperChat ? this.measureContext.measureText(badgeText).width : 0;
     const avatarSpacing = hasAvatar ? this.fontSize * 1.1 + 6 : 0;
     const badgeSpacing = isSuperChat ? badgeTextWidth + 10 + 6 : 0;
-    const totalWidth = textWidth + avatarSpacing + badgeSpacing;
+    const totalWidth = contentWidth + avatarSpacing + badgeSpacing;
     const newV = (this.layerWidth + totalWidth) / (this.speed * 1000);
 
     let trackIndex = -1;
@@ -319,7 +353,6 @@ class DanmakuEngine {
     const lineHeight = this.fontSize * 1.35;
     const y = trackIndex * lineHeight + 12;
     const node = this.getItemNode();
-    node.textContent = text;
 
     if (hasAvatar) {
       const avatar = document.createElement('img');
@@ -327,15 +360,36 @@ class DanmakuEngine {
       avatar.decoding = 'async';
       avatar.src = msgData.avatar;
       avatar.alt = '';
-      node.insertBefore(avatar, node.firstChild);
+      node.appendChild(avatar);
     }
 
     if (isSuperChat) {
       const badge = document.createElement('span');
       badge.className = 'yt-danmaku-badge';
       badge.textContent = badgeText;
-      node.insertBefore(badge, hasAvatar ? node.childNodes[1] : node.firstChild);
+      node.appendChild(badge);
     }
+
+    const body = document.createElement('span');
+    body.className = 'yt-danmaku-text';
+    for (const part of parts) {
+      if (part.type === 'emoji') {
+        const emoji = document.createElement('img');
+        emoji.className = 'yt-danmaku-emoji';
+        emoji.decoding = 'async';
+        emoji.draggable = false;
+        emoji.src = part.src;
+        emoji.alt = part.alt;
+        emoji.onerror = () => {
+          if (part.alt) emoji.replaceWith(document.createTextNode(part.alt));
+          else emoji.remove();
+        };
+        body.appendChild(emoji);
+      } else {
+        body.appendChild(document.createTextNode(part.value));
+      }
+    }
+    node.appendChild(body);
 
     this.layer.appendChild(node);
     let animation;
@@ -371,7 +425,7 @@ class DanmakuEngine {
   }
 
   addComment(msgData) {
-    if (!this.isEnabled || !this.layer || !this.measureContext || !msgData || !msgData.text) return;
+    if (!this.isEnabled || !this.layer || !this.measureContext || !YTChatRuntime.hasMessageContent(msgData)) return;
     this.pending.add(msgData);
   }
 

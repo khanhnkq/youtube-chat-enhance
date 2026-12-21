@@ -1,7 +1,7 @@
 # DanmaChat - Chrome Web Store Listing Metadata
 
 **Last Updated:** 2026-11-25  
-**Extension Version:** 1.3.0  
+**Extension Version:** 1.3.1  
 **Manifest Version:** Manifest V3  
 **Item ID:** `eapcgaoflonkgkhaeidekcnkaoniajad` (unchanged by the rename; users, ratings and old links carry over)
 

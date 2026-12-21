@@ -276,6 +276,14 @@ test('messages from another window or origin, and empty ones, are never shown', 
   assert.deepEqual(page.shown, []);
 });
 
+test('emoji-only messages without alt text are still forwarded and deduped', async () => {
+  const page = await pageHarness();
+  const emoteMsg = { id: '', author: 'Lan', text: '', parts: [{ type: 'emoji', src: 'https://yt3.ggpht.com/emote', alt: '' }] };
+  page.post(page.overlayFrame, [emoteMsg]);
+  page.post(page.nativeFrame, [{ ...emoteMsg }]);
+  assert.equal(page.shown.length, 1);
+});
+
 test('navigating to another video forgets the messages already shown', async () => {
   const page = await pageHarness();
   const message = { id: 'ChwKGkNQYWJj', text: 'xin chào' };

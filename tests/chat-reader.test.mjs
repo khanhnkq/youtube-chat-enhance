@@ -7,16 +7,23 @@ const source = file => readFileSync(new URL(`../${file}`, import.meta.url), 'utf
 const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
 
 const textNode = value => ({ nodeType: 3, textContent: value });
-// Attribute shapes copied from live YouTube chat: Unicode emoji have only alt,
-// channel emoji have a bare name in alt plus data-emoji-id.
-const emojiImg = (alt, emojiId = null) => ({
+// Attribute shapes copied from live YouTube chat: Unicode emoji have alt (and optional src),
+// channel/YouTube emotes have a name in alt, data-emoji-id, and a yt3.ggpht.com image src.
+const emojiImg = (alt, emojiId = null, src = null, extraAttrs = {}) => ({
   nodeType: 1,
   tagName: 'IMG',
   childNodes: [],
   textContent: '',
-  getAttribute: name => (name === 'alt' ? alt : name === 'data-emoji-id' ? emojiId : null)
+  currentSrc: '',
+  src: src || '',
+  getAttribute: name => {
+    if (name === 'alt') return alt;
+    if (name === 'data-emoji-id') return emojiId;
+    if (name === 'src') return src;
+    return extraAttrs[name] ?? null;
+  }
 });
-const channelEmoji = name => emojiImg(name, `UCkszU2WH9gy1mb0dV-11UJg/${name}`);
+const channelEmoji = (name, src = null) => emojiImg(name, `UCkszU2WH9gy1mb0dV-11UJg/${name}`, src);
 function span(children) {
   return {
     nodeType: 1,
@@ -210,4 +217,56 @@ test('a message without a YouTube id is sent with an empty id instead of an inve
   reader.add(chatMessage({ id: '', parts: [textNode('không có id')] }));
   await reader.advance(5_000);
   assert.deepEqual(reader.posted.map(message => [message.id, message.text]), [['', 'không có id']]);
+});
+
+test('YouTube and channel emotes with image src preserve structured parts in order', async () => {
+  const reader = await readerHarness();
+  const ytEmote = channelEmoji('face-blue-smiling', 'https://yt3.ggpht.com/emote-smile=w48-h48-c-k-nd');
+  const unicodeImg = emojiImg('🔥', null, '/s/gaming/emoji/7ff574f2/emoji_u1f525.svg');
+  const element = chatMessage({
+    parts: [textNode('  hay quá '), ytEmote, textNode(' '), unicodeImg, textNode('  ')]
+  });
+  reader.add(element);
+  await reader.advance(5_000);
+  assert.equal(reader.posted.length, 1);
+  assert.equal(reader.posted[0].text, 'hay quá :face-blue-smiling: 🔥');
+  assert.deepEqual(JSON.parse(JSON.stringify(reader.posted[0].parts)), [
+    { type: 'text', value: 'hay quá ' },
+    { type: 'emoji', src: 'https://yt3.ggpht.com/emote-smile=w48-h48-c-k-nd', alt: ':face-blue-smiling:' },
+    { type: 'text', value: ' ' },
+    { type: 'emoji', src: 'https://www.youtube.com/s/gaming/emoji/7ff574f2/emoji_u1f525.svg', alt: '🔥' }
+  ]);
+});
+
+test('an emote image without alt text is still sent using its image src and tooltip fallback', async () => {
+  const reader = await readerHarness();
+  const tooltipOnly = emojiImg('', 'UC123/yt', 'https://yt3.ggpht.com/yt=w48-h48-c-k-nd', { 'shared-tooltip-text': ':yt:' });
+  const srcOnly = emojiImg('', 'UC123/blank', 'https://yt3.ggpht.com/blank=w48-h48-c-k-nd');
+  reader.add(chatMessage({ id: 'm1', parts: [tooltipOnly] }));
+  reader.add(chatMessage({ id: 'm2', parts: [srcOnly] }));
+  await reader.advance(5_000);
+  assert.equal(reader.posted.length, 2);
+  assert.equal(reader.posted[0].text, ':yt:');
+  assert.deepEqual(JSON.parse(JSON.stringify(reader.posted[0].parts)), [
+    { type: 'emoji', src: 'https://yt3.ggpht.com/yt=w48-h48-c-k-nd', alt: ':yt:' }
+  ]);
+  assert.equal(reader.posted[1].text, '');
+  assert.deepEqual(JSON.parse(JSON.stringify(reader.posted[1].parts)), [
+    { type: 'emoji', src: 'https://yt3.ggpht.com/blank=w48-h48-c-k-nd', alt: '' }
+  ]);
+});
+
+test('already-colon-wrapped channel alt is not double-wrapped and non-https image src falls back to text', async () => {
+  const reader = await readerHarness();
+  const colonAlt = channelEmoji(':oops:', 'https://yt3.ggpht.com/oops=w48-h48-c-k-nd');
+  const dataImg = emojiImg('😀', null, 'data:image/gif;base64,R0lGODlhAQABAAAAACw=');
+  const badImg = emojiImg('bad', null, 'javascript:alert(1)');
+  reader.add(chatMessage({ parts: [colonAlt, dataImg, badImg] }));
+  await reader.advance(5_000);
+  assert.equal(reader.posted.length, 1);
+  assert.equal(reader.posted[0].text, ':oops:😀bad');
+  assert.deepEqual(JSON.parse(JSON.stringify(reader.posted[0].parts)), [
+    { type: 'emoji', src: 'https://yt3.ggpht.com/oops=w48-h48-c-k-nd', alt: ':oops:' },
+    { type: 'text', value: '😀bad' }
+  ]);
 });

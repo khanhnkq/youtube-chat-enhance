@@ -1,7 +1,7 @@
 (function () {
   'use strict';
 
-  const { selectors, diagnostics, createDedupeCache } = YTChatRuntime;
+  const { selectors, diagnostics, createDedupeCache, hasMessageContent } = YTChatRuntime;
   const MAX_PLAYER_LOOKUPS = 10;
 
   let currentConfig = { ...YTChatConfig.defaults };
@@ -228,7 +228,7 @@
     if (!Array.isArray(batch) || !window.ytDanmakuEngine || !currentConfig.enableDanmaku) return;
 
     const now = Date.now();
-    const newMessages = batch.filter(payload => payload && payload.text && receivedMessages.accept(payload, now));
+    const newMessages = batch.filter(payload => hasMessageContent(payload) && receivedMessages.accept(payload, now));
     if (newMessages.length > 0) window.ytDanmakuEngine.addCommentBatch(newMessages);
   });
 

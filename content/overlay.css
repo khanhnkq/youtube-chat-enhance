@@ -284,3 +284,19 @@ span.yt-danmaku-badge {
   text-shadow: none;
   -webkit-text-stroke: 0;
 }
+
+span.yt-danmaku-text {
+  display: inline-block;
+  line-height: 1.35;
+  white-space: pre;
+}
+
+img.yt-danmaku-emoji {
+  display: inline-block;
+  width: calc(var(--dm-font-size) * 1.2);
+  height: calc(var(--dm-font-size) * 1.2);
+  margin: 0 2px;
+  object-fit: contain;
+  vertical-align: middle;
+  opacity: var(--dm-opacity, 1);
+}

@@ -54,7 +54,7 @@ function copyDir(src, dest, filterFn) {
 // 4. File filtering rules
 // Exclude dev scripts, heavy uncompressed images, documentation, and OS files
 function iconFilter(filePath, dirent) {
-  const allowedIcons = ['icon-16.png', 'icon-48.png', 'icon-128.png', 'icon.svg'];
+  const allowedIcons = ['icon-16.png', 'icon-32.png', 'icon-48.png', 'icon-128.png', 'icon.svg'];
   return allowedIcons.includes(dirent.name);
 }
 

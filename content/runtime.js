@@ -45,13 +45,20 @@
     console.warn(`[YT Chat Extension] ${source}${note}:`, error);
   }
 
+  function hasMessageContent(payload) {
+    return !!(payload && (payload.text || (Array.isArray(payload.parts) && payload.parts.length > 0)));
+  }
+
   // Remembers recent messages so one that arrives twice (two chat frames, a re-rendered node) is shown once.
   function createDedupeCache({ limit = 300, windowMs = 1500 } = {}) {
     const seen = new Map();
     return {
-      // Messages without a YouTube id are matched by author and text, and only within windowMs.
+      // Messages without a YouTube id are matched by author and text/parts, and only within windowMs.
       accept(payload, now) {
-        const key = payload.id ? `id:${payload.id}` : `text:${payload.author || ''}\n${payload.text}`;
+        const contentKey = payload.text || (Array.isArray(payload.parts)
+          ? payload.parts.map(part => (part && part.type === 'emoji' ? part.src || part.alt || '' : (part && part.value) || '')).join('')
+          : '');
+        const key = payload.id ? `id:${payload.id}` : `text:${payload.author || ''}\n${contentKey}`;
         const lastSeen = seen.get(key);
         if (lastSeen !== undefined && (payload.id || now - lastSeen < windowMs)) return false;
         seen.delete(key);
@@ -127,6 +134,7 @@
       report,
       counts: () => Object.fromEntries(errorCounts)
     }),
+    hasMessageContent,
     createDedupeCache,
     createPendingQueue,
     clampPosition

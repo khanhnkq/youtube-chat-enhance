@@ -1,7 +1,7 @@
 # DanmaChat - Firefox Add-ons (AMO) Listing Metadata
 
 **Last Updated:** 2026-11-25  
-**Extension Version:** 1.3.0  
+**Extension Version:** 1.3.1  
 **Manifest Version:** Manifest V3  
 **Gecko Add-on ID:** `youtube-custom-chat@khanhnkq`  
 **License:** MIT License  
